@@ -8,7 +8,7 @@ Fork of [ZephZae/VanillaRatingBuster](https://github.com/ZephZae/VanillaRatingBu
 
 | Client Mod | Needed? | Used For |
 |---|---|---|
-| **ClassicAPI** | Optional | `GameTooltip:GetItem()` and `C_Item.GetItemInfoInstant()` for fast item-type resolution across tooltips; gracefully falls back to stock 1.12 `GetItemInfo` when absent |
+| **ClassicAPI** | Optional | `GameTooltip:GetItem()`, `GameTooltip:IsEquippedItem()`, and `C_Item.GetItemInfoInstant()` for fast item-type resolution and equipped-link detection across tooltips; gracefully falls back to stock 1.12 `GetItemInfo` when absent |
 | **Nampower** | Optional | `UNIT_INVENTORY_CHANGED_GUID` (player-filtered) for cache invalidation without 40-man raid event floods |
 
 Required companion addon:

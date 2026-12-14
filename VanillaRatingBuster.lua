@@ -408,8 +408,14 @@ local function VRB_GetBaselineScores(itemSlot, ratings, ignoreEnchants, outScore
   end
 
   if itemSlot == "INVTYPE_WEAPON" then
-    local _, classFileName = UnitClass("player")
-    if not (classFileName and DUAL_WIELD_CLASSES[classFileName]) then
+    local canDualWield = false
+    if type(CanDualWield) == "function" then
+      canDualWield = CanDualWield() and true or false
+    else
+      local _, classFileName = UnitClass("player")
+      canDualWield = (classFileName and DUAL_WIELD_CLASSES[classFileName]) and true or false
+    end
+    if not canDualWield then
       for _, r in ipairs(ratings) do
         outScores[r] = VRB_SlotScoresA[r] or 0
       end
@@ -603,6 +609,13 @@ function VRBOnTooltipItem(tooltip, explicitLink, skipCompare)
           return
         end
 
+        if not skipCompare and tt.IsEquippedItem then
+          local okEq, isEq = pcall(tt.IsEquippedItem, tt)
+          if okEq and isEq then
+            skipCompare = true
+          end
+        end
+
         local hasBaseline = false
         if db.compare and not skipCompare and itemSlot then
           hasBaseline = VRB_GetBaselineScores(itemSlot, ratings, db.ignoreEquippedEnchants, VRB_BaselineScores)
@@ -654,16 +667,32 @@ function VRBOnTooltipItem(tooltip, explicitLink, skipCompare)
         if hasScoreToShow and db.setBreakWarning and hasBaseline and itemSlot and BCSItemScan and type(BCSItemScan.GetEquippedSlotStats) == "function" then
           local slots = EQUIP_LOC_TO_SLOTS[itemSlot]
           if slots then
-            local brokenSet = nil
+            local breakMsg = nil
             for i = 1, table.getn(slots) do
-              local _, _, eqSetName, eqSetCount = BCSItemScan:GetEquippedSlotStats(slots[i], false)
-              if eqSetName and eqSetCount and eqSetCount >= 2 and eqSetName ~= hoveredSetName then
-                brokenSet = eqSetName
-                break
+              local _, _, eqSetName, eqSetCount, thresholds = BCSItemScan:GetEquippedSlotStats(slots[i], false)
+              if eqSetName and eqSetCount and eqSetName ~= hoveredSetName then
+                if thresholds and table.getn(thresholds) > 0 then
+                  local lostThreshold = nil
+                  for j = 1, table.getn(thresholds) do
+                    local t = thresholds[j]
+                    if eqSetCount >= t and (eqSetCount - 1) < t then
+                      if not lostThreshold or t > lostThreshold then
+                        lostThreshold = t
+                      end
+                    end
+                  end
+                  if lostThreshold then
+                    breakMsg = string.format("%s (%dpc -> %dpc, loses %dpc)", eqSetName, eqSetCount, eqSetCount - 1, lostThreshold)
+                    break
+                  end
+                elseif eqSetCount >= 2 then
+                  breakMsg = eqSetName
+                  break
+                end
               end
             end
-            if brokenSet then
-              tt:AddLine("|cffffaa00VRB Set:|r Replacing breaks " .. brokenSet, 1, 0.75, 0.2)
+            if breakMsg then
+              tt:AddLine("|cffffaa00VRB Set:|r Replacing breaks " .. breakMsg, 1, 0.75, 0.2)
             end
           end
         end
@@ -769,6 +798,9 @@ local VRB_GAME_TOOLTIP_HOOKS = {
         return nil
     end },
     { "SetSendMailItem", nil },
+    { "SetTradePlayerItem", function(id) return GetTradePlayerItemLink and GetTradePlayerItemLink(id) end },
+    { "SetTradeTargetItem", function(id) return GetTradeTargetItemLink and GetTradeTargetItemLink(id) end },
+    { "SetItemByID", function(id) return id and ("item:" .. tostring(id)) or nil end },
 }
 
 for _, entry in ipairs(VRB_GAME_TOOLTIP_HOOKS) do
@@ -777,6 +809,17 @@ end
 
 VRB_HookHyperlink(GameTooltip, false)
 VRB_HookHyperlink(ItemRefTooltip, false)
+
+if AtlasLootTooltip and AtlasLootTooltip.HasScript and AtlasLootTooltip:HasScript("OnTooltipSetItem") and AtlasLootTooltip.HookScript then
+  AtlasLootTooltip:HookScript("OnTooltipSetItem", function()
+    if this and this.GetItem then
+      local okGet, _, link = pcall(this.GetItem, this)
+      if okGet and link then
+        VRBOnTooltipItem(this, link, false)
+      end
+    end
+  end)
+end
 
 for _, compareName in ipairs({ "ShoppingTooltip1", "ShoppingTooltip2" }) do
     local compareTooltip = getglobal(compareName)
@@ -1067,7 +1110,7 @@ local VRB_EQUIPMENT_SLOTS = {
   "MainHandSlot", "SecondaryHandSlot", "RangedSlot",
 }
 
-function VRB:GetUnitSpecScores(unit)
+function VRB:GetUnitSpecScores(unit, equippedItems)
   if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then
     return nil
   end
@@ -1114,7 +1157,8 @@ function VRB:GetUnitSpecScores(unit)
     for i = 1, table.getn(VRB_EQUIPMENT_SLOTS) do
       local slotName = VRB_EQUIPMENT_SLOTS[i]
       local slotId = GetInventorySlotInfo(slotName)
-      if slotId then
+      local npItem = equippedItems and slotId and equippedItems[slotId]
+      if slotId and (not equippedItems or (npItem and npItem.itemId and npItem.itemId ~= 0)) then
         VRBCompareTooltip:ClearLines()
         local okHas, hasItem = pcall(VRBCompareTooltip.SetInventoryItem, VRBCompareTooltip, unit, slotId)
         if okHas and hasItem and VRBCompareTooltip:NumLines() >= 2 then
